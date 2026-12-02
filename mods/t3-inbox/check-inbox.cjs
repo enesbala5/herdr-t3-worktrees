@@ -57,13 +57,15 @@ function fixture() {
     },
   };
   const env = {
-    View: class {}, div: element, image: element, svg: element, v_flex: element, h_flex: element,
+    View: class {}, div: element, image: (asset) => element().id(asset), svg: element, v_flex: element, h_flex: element,
     Popover: { new: element }, Input: { new: element }, Button: { new: element },
     InputState: { new: () => ({ on() {}, value: () => "", set_value() {}, focus() {} }) },
     namer: () => (a) => a.address, Date: { now: () => f.now },
     localStorage: { getItem: (k) => f.data.get(k) ?? null, setItem: (k, v) => f.data.set(k, v) },
-    agents: () => f.rows, terminals: () => f.terms, panes: () => [],
-    spaces: () => [{ id: "s1", name: "One", tabs: [] }, { id: "s2", name: "Two", tabs: [] }],
+    agents: () => f.rows, terminals: () => f.terms, panes: () => f.panes ?? [],
+    spaces: () => f.spaces ?? [{ id: "s1", name: "One", tabs: [] }, { id: "s2", name: "Two", tabs: [] }],
+    appHome: () => "/app", readTextFile: async () => f.iconMap ?? null,
+    exec: async (...args) => f.git?.(...args) ?? { code: 1 },
     focused: () => ({ agent: f.rows.find((a) => a.focused)?.address }),
     theme: () => ({}), settings: () => ({}), props: () => ({}),
     layout: () => ({ id: "sidebar-lists", active: f.mode }),
@@ -75,7 +77,9 @@ function fixture() {
   };
   // tree.js, the shared status rule, is inlined as each mod's own copy is.
   const tree = fs.readFileSync(path.join(__dirname, "tree.js"), "utf8").replace(/export (function|const) /g, "$1 ");
-  const src = tree + fs.readFileSync(path.join(__dirname, "main.js"), "utf8")
+  const artwork = fs.readFileSync(path.join(__dirname, "project-icons.js"), "utf8")
+    .replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, "");
+  const src = tree + "\n" + artwork + "\n" + fs.readFileSync(path.join(__dirname, "main.js"), "utf8")
     .replace(/^import .*;\r?\n/gm, "").replace("export default class", "globalThis.Mod = class");
   const context = vm.createContext(env);
   vm.runInContext(src, context, { filename: "t3-inbox/main.js" });
@@ -113,6 +117,28 @@ function fixture() {
   f.env = env;
   return f;
 }
+
+test("Inbox cards load project icons on their own and keep the 14px badge", async () => {
+  const f = fixture();
+  f.add("A");
+  f.add("B").space = "s2";
+  f.spaces = [
+    { id: "s1", name: "Renamed", machine: "home-server", folder: "/srv/config/nix", tabs: [{ id: "t1" }] },
+    { id: "s2", name: "Other", folder: "/tmp/other", tabs: [] },
+  ];
+  f.iconMap = '{"config":"nix.png"}';
+  f.git = (_cmd, _args, where) => {
+    if (where.cwd !== "/srv/config/nix") return { code: 1 };
+    assert.equal(where.on, "home-server");
+    return { code: 0, stdout: "/srv/config/.git\n" };
+  };
+  await f.jobs[0](f.cx); // load the map, not the command listener
+  f.render();
+  for (const job of f.jobs.slice(2)) await job(f.cx);
+  f.render();
+  assert.deepEqual(find(find(f.tree, "card-A"), "project-icons/nix.png")?.style.size, [14]);
+  assert.equal(find(find(f.tree, "card-B"), "project-icons/nix.png"), null);
+});
 
 test("a quick continuation keeps its Working place, showing its real state meanwhile", () => {
   const f = fixture(), a = f.add("A", "working", 100); f.add("B", "working", 200); f.mod.workOpen = true;

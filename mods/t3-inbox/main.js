@@ -5,7 +5,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, Popover, InputState, Input } from "gpui-base";
-import { agents, terminals, panes, spaces, focused, run, hc, notify, theme, shared, setShared, setAgentOrder, props, nextCommand, settings, layout } from "herdr";
+import { agents, terminals, panes, spaces, focused, run, hc, notify, theme, shared, setShared, setAgentOrder, props, nextCommand, settings, layout, exec } from "herdr";
+import { loadProjectIcons, projectIcon, repoDirectory } from "./project-icons.js";
 import { namer } from "./name.js";
 import { kidStatus, descendants, ownStatus, treeStatus } from "./tree.js";
 
@@ -48,6 +49,12 @@ export default class Inbox extends View {
     this.open = localStorage.getItem("open") === "true";
     this.workOpen = localStorage.getItem("working-open") === "true";
     this.limit = FIRST;
+    this.projectIcons = new Map();
+    this.projectRepos = new Map();
+    cx.spawn(async (cx) => {
+      this.projectIcons = await loadProjectIcons();
+      cx.notify();
+    });
     // Settled labels written but not back from the core yet: address → value ("" = removed).
     this.pending = {};
     this.hovered = null;
@@ -70,6 +77,33 @@ export default class Inbox extends View {
         cx.notify();
       }
     });
+  }
+
+  spaceIcons(spaces, panes, cx) {
+    const icons = new Map();
+    if (!this.projectIcons.size) return icons;
+    const current = new Set();
+    for (const space of spaces) {
+      const tabs = new Set(space.tabs.map((tab) => tab.id));
+      const cwd = panes.find((pane) => tabs.has(pane.tab) && pane.cwd)?.cwd || space.folder;
+      if (!cwd) continue;
+      const on = space.machine ?? null;
+      const key = JSON.stringify([on, cwd]);
+      current.add(key);
+      if (!this.projectRepos.has(key)) {
+        // Inbox can open directly, before Spaces has inspected any repositories.
+        const entry = {};
+        this.projectRepos.set(key, entry);
+        cx.spawn(async (cx) => {
+          const result = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on }).catch(() => null);
+          if (result?.code === 0) entry.name = repoDirectory(result.stdout);
+          cx.notify();
+        });
+      }
+      icons.set(space.id, projectIcon(this.projectIcons, cwd, this.projectRepos.get(key)));
+    }
+    for (const key of this.projectRepos.keys()) if (!current.has(key)) this.projectRepos.delete(key);
+    return icons;
   }
 
   matches() {
@@ -214,8 +248,11 @@ export default class Inbox extends View {
       cx.notify();
     };
     const lit = (id, color) => (this.hot === id ? t.foreground : color);
-    // A space's avatar, as t3-spaces draws it.
+    const projectArtwork = this.spaceIcons(sp, ps, cx);
+    // Retain the Inbox's existing avatar sizes and fallback initials.
     const avatar = (id, name, size) => {
+      const art = projectArtwork.get(id);
+      if (art) return image(art).size(size).rounded(4).flex_none();
       const color = (shared("space.colors") ?? {})[id] ?? "ansi6";
       return h_flex().size(size).flex_none().rounded(4).bg(color.startsWith("#") ? color : MARK[color] ?? t[color])
         .items_center().justify_center().text_size(size * 0.64).font_bold().text_color("#ffffff")

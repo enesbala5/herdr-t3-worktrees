@@ -1,6 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, nextCommand, appHome, readTextFile } from "herdr";
+import { spaces, machines, panes, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, nextCommand } from "herdr";
+import { loadProjectIcons, projectIcon, repoDirectory } from "./project-icons.js";
 
 const norm = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
@@ -29,31 +30,11 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
-const PROJECT_ICON_SIZE = 40;
-const rowHeight = ({ tree, avatar }) => (tree ? 28 : avatar ? PROJECT_ICON_SIZE + 6 : 30);
+const PROJECT_ICON_SIZE = 22;
+const rowHeight = ({ tree }) => (tree ? 28 : 30);
 const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
 const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 const FALLBACK = 60000;
-const PROJECT_ICONS = "project-icons";
-
-export function parseProjectIcons(text) {
-  try {
-    const entries = Object.entries(JSON.parse(text) ?? {});
-    return new Map(entries
-      .filter(([name, file]) => name && typeof file === "string" && /^[\w-]+\.svg$/.test(file))
-      .map(([name, file]) => [name.toLowerCase(), `${PROJECT_ICONS}/${file}`]));
-  } catch {
-    return new Map();
-  }
-}
-
-export function projectIcon(icons, folder, git) {
-  // Use the repository's directory rather than a nested terminal cwd or space title.
-  // Linked checkouts keep their own worktree indicators.
-  if (git?.linked) return undefined;
-  return icons.get(git?.name?.toLowerCase() || base(norm(folder)));
-}
-
 const MARK = {
   ansi6: "#22a99a",
   ansi3: "#e3814f",
@@ -82,8 +63,7 @@ export default class Spaces extends View {
     this.wts = {};
     this.projectIcons = new Map();
     cx.spawn(async cx => {
-      const text = await readTextFile(`${appHome()}/${PROJECT_ICONS}/map.json`).catch(() => null);
-      this.projectIcons = parseProjectIcons(text);
+      this.projectIcons = await loadProjectIcons();
       cx.notify();
     });
     // Per-space opt-in; a new view starts with the usual visibility rules.
@@ -198,7 +178,7 @@ export default class Spaces extends View {
       const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
       const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on });
       const repo = common.stdout.trim();
-      const name = repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
+      const name = repoDirectory(repo);
       const info = { name, branch: null, ahead: 0, behind: 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top.stdout.trim()}/.git`, top: top.stdout.trim() };
       const list = info.linked ? null : await exec("git", ["worktree", "list", "--porcelain"], { cwd, on });
       if (list?.code === 0) {
@@ -409,7 +389,7 @@ export default class Spaces extends View {
       .id(`space-${w.id}`)
       .when(Boolean(g?.linked || tree), el => el.text_size(12).opacity(0.9))
       .px(8)
-      .h(rowHeight({ tree, avatar }))
+      .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()
       .rounded(8)
@@ -449,10 +429,9 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.child(h_flex().size(22).flex_none().items_center().justify_center().child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim))))
-          .when(!tree, el => el.child(h_flex().w(this.projectIcons.size ? PROJECT_ICON_SIZE : 22)
-            .flex_none().items_center().justify_center().child(avatar
-              ? image(avatar).size(PROJECT_ICON_SIZE).rounded(8).flex_none()
-              : h_flex().size(22).flex_none().rounded(6).bg(fill + "10").items_center().justify_center().text_size(12).font_bold().text_color(fill).child([...w.name][0]?.toUpperCase() ?? "?"))))
+          .when(!tree, el => el.child(avatar
+            ? image(avatar).size(PROJECT_ICON_SIZE).rounded(6).flex_none()
+            : h_flex().size(PROJECT_ICON_SIZE).flex_none().rounded(6).bg(fill + "10").items_center().justify_center().text_size(12).font_bold().text_color(fill).child([...w.name][0]?.toUpperCase() ?? "?")))
           .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
           .when(Boolean(g && !g.linked && !tree && this.wts[g.repo]?.length), el => el.child(
