@@ -1,12 +1,8 @@
-// Go to a tab. Drops from the Terminals layout's space chip (popup, at: "top"). Spaces with
-// something that needs you come first, quiet spaces (no agent running)
-// fold into "earlier". Type to filter, ↑/↓ and Enter to go, ctrl+d to close
-// a tab, Esc to leave. Last rows: new work (a tab here, a space on this
-// computer or on each connected machine).
-
+// Go to: agent tabs in attention order, followed by other tabs, spaces and actions.
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, openOverlay, shared, setShared } from "herdr";
+import { v_flex, h_flex, InputState } from "gpui-base";
+import { agents, spaces, terminals, run, hc, theme, settings, props, closeOverlay, shared } from "herdr";
+import { chrome, LIST_H, SECTION_H, paletteShell, paletteSearch, paletteSection, paletteRow, paletteTile, paletteReturn, paletteFooter, paletteEmpty } from "./palette-ui.js";
 
 const GLYPH = { pi: "π" };
 function sessionTitle(title, prog, space) {
@@ -41,11 +37,6 @@ function duration(ms) {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
-function icon(p, color) {
-  if (!p?.icon) return null;
-  return p.tint ? svg(p.icon).size(15).flex_none().text_color(color) : image(p.icon).w(15).h(15).flex_none();
-}
-
 // Explicit tab names win, just as in the Agents pane.
 function tabTitle(ctx, mine, space) {
   if (ctx.named) return ctx.name;
@@ -53,50 +44,46 @@ function tabTitle(ctx, mine, space) {
   return titles.join(" · ") || ctx.name;
 }
 
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a", ansi8: "#d4a017", ansi9: "#e06c75", ansi10: "#56b6c2", ansi11: "#98c379" };
+const STATUS = { blocked: "Needs you", done: "Finished", working: "Working", idle: "Idle", unknown: "Unknown" };
+const ORDER = Object.keys(STATUS);
+const rank = (status) => ORDER.indexOf(status in STATUS ? status : "unknown");
+const H = { head: SECTION_H, ctx: 54, workspace: 50, new: 44, space: 44 };
 
-// Space colors, kept by space id in shared "space.colors": a theme
-// color name ("ansi6") or a picked #rrggbb. A space seen without one gets
-// the theme color fewest spaces use, once; every mod does the same in the
-// same order, so they agree, and adding or renaming spaces moves nothing.
-const PROJECT_COLORS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
-function spaceColors() {
-  const ids = new Set(spaces().map((p) => p.id));
-  const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-  let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
-  for (const p of spaces()) {
-    if (kept[p.id] || p.name === "~") continue;
-    const uses = (c) => Object.values(kept).filter((v) => v === c).length;
-    kept[p.id] = PROJECT_COLORS.reduce((best, c) => (uses(c) < uses(best) ? c : best));
-    changed = true;
-  }
-  if (changed) setShared("space.colors", kept);
-  return kept;
-}
-function spaceColor(t, p) {
-  if (p.name === "~") return t.dim;
-  const c = spaceColors()[p.id] ?? PROJECT_COLORS[0];
-  return c.startsWith("#") ? c : (MARK[c] ?? t[c]);
+function spaceIcon(t, w, artwork, colors, size) {
+  const art = artwork[w.id];
+  if (art === "branch") return h_flex().size(size).flex_none().items_center().justify_center().child(chrome("branch", Math.max(11, size - 8)).text_color(t.dim));
+  if (art) return image(art).size(size).rounded(size > 16 ? 6 : 3).flex_none();
+  const color = colors[w.id] ?? "ansi6";
+  const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+  return h_flex().size(size).rounded(size > 16 ? 6 : 3).flex_none().bg(fill + "10").items_center().justify_center()
+    .text_size(size > 16 ? 13 : 9).font_bold().text_color(fill).child([...w.name][0]?.toUpperCase() ?? "?");
 }
 
 export default class Picker extends View {
   init(_props, cx) {
     this.filter = "";
+    this.selected = null;
+    this.scroll = 0;
+    this.followScroll = false;
+    this.machines = [];
+    this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Go to a tab, space or agent…" });
-    this.input.on("change", (_e, cx) => { this.filter = this.input.value(); this.at = 0; cx.notify(); });
-    this.input.on("submit", () => this.go(this.rows().filter(r => r.kind === "ctx" || r.kind === "new" || r.kind === "space")[this.at]));
+    this.input.on("change", (_e, cx) => {
+      this.filter = this.input.value();
+      this.selected = null;
+      this.scroll = 0;
+      this.followScroll = false;
+      cx.notify();
+    });
+    this.input.on("submit", () => this.go(this.selection(this.rows().filter(r => r.kind !== "head"))));
     this.input.focus();
     cx.timer.after(600, () => this.input.focus());
     cx.timer.every(30000, (cx) => cx.notify());
-    this.at = null;
-    this.scroll = 0;
-    this.showEarlier = false;
-    this.machines = [];
-    this.handle = cx.focus_handle();
     cx.spawn(async (cx) => {
       try {
         const r = await hc(["machine", "ls", "--json"]);
-        if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => m.state === "connected" && !m.temporary).map((m) => m.name);
+        if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter(m => m.state === "connected" && !m.temporary).map(m => m.name);
       } catch {}
       cx.notify();
     });
@@ -107,216 +94,174 @@ export default class Picker extends View {
   }
 
   rows() {
-    const f = this.filter.toLowerCase();
-    const all = agents();
-    const live = terminals().filter((x) => x.state === "live");
-    const teamOf = (addrs) => {
-      let n = 0;
-      const walk = (a) => live.filter((x) => x.parent === a).forEach((k) => (n++, walk(k.address)));
-      addrs.forEach(walk);
-      return n;
+    const words = this.filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (...fields) => {
+      const text = fields.join(" ").toLowerCase();
+      return words.every(word => text.includes(word));
     };
-    const groups = spaces().map((w) => {
-      const ctxs = w.tabs
-        .map((ctx) => {
-          const mine = all.filter((a) => a.tab === ctx.id);
-          return { w, ctx, mine, title: tabTitle(ctx, mine, w.name), team: teamOf(mine.map((a) => a.address)) };
-        })
-        .filter((c) => !f || [w.name, c.ctx.name, c.title, ...c.mine.flatMap((a) => [a.title ?? "", a.program?.name ?? ""])].join(" ").toLowerCase().includes(f));
-      return { w, ctxs };
-    });
-    const busy = groups.filter((p) => p.w.status && p.ctxs.length);
-    const quiet = groups.filter((p) => !p.w.status && p.ctxs.length);
-    busy.sort((a, b) => (b.w.status === "blocked") - (a.w.status === "blocked"));
-    const out = [];
-    const add = (p) => {
-      out.push({ kind: "head", w: p.w });
-      for (const c of p.ctxs) out.push({ kind: "ctx", ...c });
-    };
-    busy.forEach(add);
-    if (quiet.length) {
-      out.push({ kind: "earlier", count: quiet.length });
-      if (this.showEarlier || f) quiet.forEach(add);
+    const byTab = new Map();
+    for (const a of agents()) {
+      if (!byTab.has(a.tab)) byTab.set(a.tab, []);
+      byTab.get(a.tab).push(a);
     }
-    out.push({ kind: "new" });
-    out.push({ kind: "space", machine: null });
-    for (const m of this.machines) out.push({ kind: "space", machine: m });
-    return out;
+    const byParent = new Map();
+    for (const x of terminals()) {
+      if (x.state !== "live" || !x.parent) continue;
+      if (!byParent.has(x.parent)) byParent.set(x.parent, []);
+      byParent.get(x.parent).push(x.address);
+    }
+    const teamOf = (mine) => {
+      const roots = mine.map(a => a.address);
+      const seen = new Set(roots);
+      const walk = a => {
+        for (const kid of byParent.get(a) ?? []) {
+          if (seen.has(kid)) continue;
+          seen.add(kid);
+          walk(kid);
+        }
+      };
+      roots.forEach(walk);
+      return seen.size - roots.length;
+    };
+    const changed = shared("agents.changed") ?? {};
+    const agentTabs = [], otherTabs = [], workspaceRows = [];
+    for (const w of spaces()) {
+      if (matches(w.name, w.machine, w.folder, w.branch)) workspaceRows.push({ kind: "workspace", key: `workspace-${w.id}`, w, title: w.name });
+      for (const ctx of w.tabs) {
+        const mine = byTab.get(ctx.id) ?? [];
+        const title = tabTitle(ctx, mine, w.name);
+        const status = mine.length ? ctx.status ?? [...mine].sort((a, b) => rank(a.status) - rank(b.status))[0].status ?? "unknown" : null;
+        if (!matches(w.name, w.machine, ctx.name, title, STATUS[status], ...mine.flatMap(a => [a.title, a.program?.name]))) continue;
+        const at = Math.max(0, ...mine.map(a => changed[a.address]?.at ?? 0));
+        const row = { kind: "ctx", key: `tab-${ctx.id}`, w, ctx, mine, title, status, at, team: teamOf(mine) };
+        (mine.length ? agentTabs : otherTabs).push(row);
+      }
+    }
+    agentTabs.sort((a, b) => rank(a.status) - rank(b.status) || b.at - a.at);
+    const actions = [
+      { kind: "new", key: "new-tab", title: "New tab" },
+      { kind: "space", key: "new-space", title: "New space" },
+      ...this.machines.map(machine => ({ kind: "space", key: `new-space-${machine}`, title: `New space on ${machine}`, machine })),
+    ].filter(r => matches(r.title));
+    return [["Agents", agentTabs], ["Tabs", otherTabs], ["Spaces", workspaceRows], ["Actions", actions]]
+      .flatMap(([title, rows]) => rows.length ? [{ kind: "head", title }, ...rows] : []);
+  }
+
+  selection(pickable) {
+    return pickable.find(r => r.key === this.selected) ?? pickable[0];
   }
 
   go(r) {
     if (!r) return;
     this.close();
     if (r.kind === "ctx") run("tab.select", { id: r.ctx.id });
+    else if (r.kind === "workspace") run("space.select", { id: r.w.id });
     else if (r.kind === "new") run("tab.new");
     else if (r.kind === "space") run("space.new", { machine: r.machine ?? "" });
   }
 
-  glyph(t, st) {
-    if (st === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900);
-    return div().w(12).flex_none().text_color(t[st] ?? t.dim).child(st === "idle" ? "○" : st ? "●" : "·");
-  }
-
   render() {
     const t = theme();
-    const changed = shared("agents.changed") ?? {};
+    const artwork = shared("space.icons") ?? {};
+    const colors = shared("space.colors") ?? {};
     const now = Date.now();
     const rows = this.rows();
-    const pickable = rows.filter((r) => r.kind === "ctx" || r.kind === "new" || r.kind === "space");
-    // Opens on where you are.
-    if (this.at === null) this.at = Math.max(0, pickable.findIndex((r) => r.kind === "ctx" && r.w.active && r.ctx.active));
-    this.at = Math.min(this.at, pickable.length - 1);
-    const sel = pickable[this.at];
-    // One continuous strip: each row (and the group title before it) at a fixed
-    // y. Scrolling moves the strip only as far as it takes to keep the selected
-    // row in view, so the arrows can't run the selection off the list.
-    const H = { head: 29, earlier: 35, new: 36, ctx: 48, space: 32 };
+    const pickable = rows.filter(r => r.kind !== "head");
+    const sel = this.selection(pickable);
+    this.selected = sel?.key ?? null;
     const tops = [];
-    let y = 0;
-    rows.forEach((r) => { tops.push(y); y += H[r.kind] ?? 32; });
-    const total = y;
-    const height = Math.min(320, this.listHeight ?? 320);
+    let total = 0;
+    for (const r of rows) {
+      tops.push(total);
+      total += H[r.kind];
+    }
+    const height = Math.min(LIST_H, this.listHeight ?? LIST_H);
     const fixed = total > height;
     const maxScroll = Math.max(0, total - height);
-    this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
     const si = rows.indexOf(sel);
-    if (si >= 0) {
-      if (tops[si] < this.scroll) this.scroll = tops[si];
-      if (tops[si] + (H[sel.kind] ?? 32) > this.scroll + height) this.scroll = tops[si] + (H[sel.kind] ?? 32) - height;
+    const start = i => rows[i - 1]?.kind === "head" ? tops[i - 1] : tops[i];
+    const end = i => tops[i] + H[rows[i].kind];
+    if (si >= 0 && !this.followScroll) {
+      this.scroll = Math.min(this.scroll, start(si));
+      this.scroll = Math.max(this.scroll, end(si) - height);
     }
-    const place = (el, i) =>
-      fixed
-        ? el.absolute().left(0).right(0).top(tops[i] - this.scroll).bottom(height - (tops[i] + (H[rows[i].kind] ?? 32) - this.scroll))
-        : el;
-    const visible = (i) => !fixed || (tops[i] + (H[rows[i].kind] ?? 32) > this.scroll && tops[i] < this.scroll + height);
+    this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
+    const place = (el, i) => fixed
+      ? el.absolute().left(0).right(0).top(tops[i] - this.scroll).bottom(height - end(i) + this.scroll)
+      : el.flex_none().h(H[rows[i].kind]);
+    const visible = i => !fixed || (end(i) > this.scroll && tops[i] < this.scroll + height);
 
-    const row = (r) => {
-      if (r.kind === "head") {
-        return h_flex()
-          .px(10)
-          .pt(10)
-          .pb(3)
-          .gap(8)
-          .items_center()
-          .text_size(11)
-          .font_semibold()
-          .text_color(t.dim)
-          .child(h_flex().size(18).rounded(5).bg(spaceColor(t, r.w)).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...r.w.name][0]?.toUpperCase() ?? "?"))
-          .child(r.w.name);
-      }
-      if (r.kind === "earlier") {
-        return h_flex()
-          .id("pk-earlier")
-          .mt(6)
-          .px(10)
-          .py(6)
-          .border_t(1)
-          .border_color(t.border)
-          .text_size(12)
-          .text_color(t.dim)
-          .cursor_pointer()
-          .hover((s) => s.text_color(t.foreground))
-          .on_click((_e, cx) => {
-            this.showEarlier = !this.showEarlier;
-            cx.notify();
-          })
-          .child(`earlier: ${r.count} quiet space${r.count > 1 ? "s" : ""} ${this.showEarlier ? "▴" : "▾"}`);
-      }
+    const draw = (r) => {
+      if (r.kind === "head") return paletteSection(t, r.title);
+      const program = r.mine?.[0]?.program;
+      const glyph = program?.icon
+        ? (program.tint ? svg(program.icon).size(16).text_color(t.foreground) : image(program.icon).size(16))
+        : chrome(r.kind === "ctx" ? "terminal" : "plus", 15).text_color(t.muted);
+      const leading = r.kind === "workspace" ? spaceIcon(t, r.w, artwork, colors, 24) : glyph;
+      const who = [...new Set((r.mine ?? []).map(a => a.program?.name ?? "Agent"))].join(" · ");
+      const detail = r.kind === "ctx" ? [r.w.name, r.w.machine, r.title !== r.ctx.name ? (r.ctx.named ? r.ctx.name : `Tab ${r.ctx.name}`) : "", who,
+        r.team ? `+${r.team} sub-agent${r.team > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")
+        : r.kind === "workspace" ? [r.w.machine ?? "This computer", r.w.branch].filter(Boolean).join(" · ") : "";
+      const tone = t[r.status] ?? t.dim;
       const on = r === sel;
-      if (r.kind === "new" || r.kind === "space") {
-        const label = r.kind === "new" ? "new tab" : r.machine ? `new space on ${r.machine}` : "new space";
-        return h_flex()
-          .id(r.kind === "new" ? "pk-new" : `pk-space-${r.machine ?? "here"}`)
-          .mx(4)
-          .when(r.kind === "new", (el) => el.mt(4))
-          .px(10)
-          .h(32)
-          .items_center()
-          .rounded(7)
-          .gap(8)
-          .text_color(t.muted)
-          .cursor_pointer()
-          .when(on, (el) => el.bg(t.hover))
-          .hover((s) => s.bg(t.hover))
-          .on_click(() => this.go(r))
-          .child(div().w(12).child("+"))
-          .child(label);
-      }
-      const who = [...new Set(r.mine.map((a) => a.program?.name ?? "agent"))].join(" · ");
-      const pic = icon(r.mine[0]?.program, t.foreground);
-      const when = Math.max(0, ...r.mine.map(a => changed[a.address]?.at ?? 0));
-      const detail = [r.title !== r.ctx.name ? `Tab ${r.ctx.name}` : "", who, r.team ? `+${r.team} sub-agent${r.team > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
-      const here = r.w.active && r.ctx.active;
-      return h_flex()
-        .id(`pk-${r.ctx.id}`)
-        .mx(4)
-        .px(10)
-        .h(48)
-        .rounded(7)
-        .gap(10)
-        .items_center()
-        .cursor_pointer()
-        .when(on, (el) => el.bg(t.hover))
-        .hover((s) => s.bg(t.hover))
-        .on_click(() => this.go(r))
-        .child(pic ?? this.glyph(t, r.ctx.status))
+      return paletteRow(t, `pk-${r.key}`, on, () => this.go(r))
+        .child(paletteTile(t, leading))
         .child(v_flex().flex_1().min_w(0)
-          .child(div().truncate().text_color(t.foreground).when(here, (d) => d.font_semibold()).child(r.title))
-          .when(Boolean(detail), el => el.child(div().truncate().text_size(11).text_color(t.dim).child(detail))))
-        .when(r.ctx.status === "blocked", (el) => el.child(div().text_size(11).text_color(t.blocked).child("needs you")))
-        .when(r.ctx.status === "done", (el) => el.child(div().text_size(11).text_color(t.done).child("finished")))
-        .when(Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .when(Boolean(pic), el => el.child(this.glyph(t, r.ctx.status)));
+          .child(div().truncate().text_size(14).text_color(t.foreground).child(r.title))
+          .when(Boolean(detail), el => el.child(h_flex().gap(5).items_center().min_w(0)
+            .when(r.kind === "ctx", line => line.child(spaceIcon(t, r.w, artwork, colors, 14)))
+            .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(detail)))))
+        .when(Boolean(r.status), el => el.child(h_flex().gap(5).flex_none().items_center().text_size(11).text_color(tone)
+          .child(r.status === "working" ? chrome("spinner", 11).text_color(tone).spin(900)
+            : div().size(7).rounded(4).flex_none().when(r.status === "idle" || r.status === "unknown", dot => dot.border_1().border_color(tone))
+              .when(r.status === "blocked" || r.status === "done", dot => dot.bg(tone)))
+          .child(STATUS[r.status] ?? STATUS.unknown)))
+        .when(Boolean(r.at), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - r.at))))
+        .child(paletteReturn(t, on));
     };
 
-    return v_flex()
-      .id("picker")
-      .track_focus(this.handle)
-      .w_full()
-      .min_h(0)
-      .p(18)
-      .gap(10)
-      .bg(t.popover)
-      .text_size(13)
+    return paletteShell(t, "picker", this.handle)
       .on_key_down((e, cx) => {
         const k = e.key;
         if (k === "escape") return this.close();
-        if (k === "down") this.at = (this.at + 1) % pickable.length;
-        else if (k === "up") this.at = (this.at + pickable.length - 1) % pickable.length;
-        else if (k === "d" && e.modifiers.control) {
-          if (sel?.kind === "ctx") {
-            this.close();
-            run("tab.close", { id: sel.ctx.id });
+        if (k === "down" || k === "up") {
+          if (pickable.length) {
+            const next = pickable.indexOf(this.selection(pickable)) + (k === "down" ? 1 : -1);
+            this.selected = pickable[(next + pickable.length) % pickable.length].key;
+            this.followScroll = false;
           }
+        } else if (k === "d" && e.modifiers.control) {
+          const target = this.selection(pickable);
+          if (target?.kind !== "ctx") return;
+          this.close();
+          run("tab.close", { id: target.ctx.id });
         } else return;
         cx.stop_propagation();
         cx.notify();
       })
-      .child(h_flex().items_center().child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child("Go to…")).child(div().text_size(11).text_color(t.dim).child("Esc")))
-      .child(
-        h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
-          .child(svg("mods/workspace-chrome/search.svg").size(15).text_color(t.dim))
-          .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)),
-      )
-      .child(
-        v_flex()
-          .id("pk-list")
-          .on_size_change((size, cx) => {
-            this.listHeight = size.height / settings().zoom;
+      .child(paletteSearch(t, this.input, () => this.close()))
+      .child(rows.length ? v_flex().id("pk-list").relative().h(Math.min(LIST_H, total)).min_h(0).overflow_hidden()
+        .on_size_change((size, cx) => {
+          const h = size.height / settings().zoom;
+          if (this.listHeight !== h) {
+            this.listHeight = h;
             cx.notify();
-          })
-          .h(Math.min(320, total))
-          .min_h(0)
-          .mb(6)
-          .when(fixed, (el) =>
-            el.overflow_hidden().on_scroll_wheel((e, cx) => {
-              this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, maxScroll));
-              // The selection follows the wheel, so the next frame doesn't scroll back to it.
-              while (this.at < pickable.length - 1 && tops[rows.indexOf(pickable[this.at])] < this.scroll) this.at++;
-              while (this.at > 0 && tops[rows.indexOf(pickable[this.at])] + (H[pickable[this.at].kind] ?? 32) > this.scroll + height) this.at--;
-              cx.notify();
-            }))
-          .children(rows.map((r, i) => (visible(i) ? place(row(r), i) : null)).filter(Boolean)),
-      );
+          }
+        })
+        .when(fixed, el => el.on_scroll_wheel((e, cx) => {
+          this.scroll = Math.max(0, Math.min(this.scroll - e.delta.y, maxScroll));
+          this.followScroll = true;
+          if (si >= 0 && (tops[si] < this.scroll || end(si) > this.scroll + height)) {
+            const visibleRows = pickable.filter(r => {
+              const i = rows.indexOf(r);
+              return tops[i] >= this.scroll && end(i) <= this.scroll + height;
+            });
+            this.selected = (tops[si] < this.scroll ? visibleRows[0] : visibleRows.at(-1))?.key ?? sel.key;
+          }
+          cx.notify();
+        }))
+        .children(rows.flatMap((r, i) => visible(i) ? [place(draw(r), i)] : []))
+        : paletteEmpty(t, "No matching agents, tabs, spaces or actions."))
+      .child(paletteFooter(t));
   }
 }

@@ -317,6 +317,9 @@ export default class Spaces extends View {
 
   grouped(t, collapsed) {
     const rows = this.ordered().filter((r) => !(collapsed && r.ghost));
+    // Share the resolved sidebar artwork with Go to, including nested worktrees.
+    const icons = Object.fromEntries(rows.filter(r => !r.ghost).map(r => [r.w.id, r.tree ? "branch" : r.avatar ?? null]));
+    if (JSON.stringify(shared("space.icons") ?? {}) !== JSON.stringify(icons)) setShared("space.icons", icons);
     const draw = (list) => list.map((r, n) => {
       const spaced = !r.tree && !r.ghost && list.slice(0, n).some((x) => !x.tree && !x.ghost);
       if (r.ghost) return this.ghostRow(r, t);
