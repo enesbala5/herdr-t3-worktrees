@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, agents, terminals, run, openOverlay, theme, window, layout, settings } from "herdr";
+import { spaces, panes, agents, terminals, run, openOverlay, theme, window, layout, settings, focused, nextCommand, shared, setShared } from "herdr";
 import { namer } from "./name.js";
 import { ownStatus, subAgents, treeStatus } from "./tree.js";
 
@@ -27,9 +27,90 @@ function find(node, id) {
   return null;
 }
 
+// Same store as layout-controls Ctrl+\ side pane. t3-tabs handles Ctrl+W because it
+// stays shown when the left sidebar is hidden (layout-controls does not).
+const SIDE_STORE = "side-pane.by-tab";
+
+function readSideStore() {
+  const fromShared = shared(SIDE_STORE);
+  if (fromShared && typeof fromShared === "object" && !Array.isArray(fromShared)) {
+    return { ...fromShared };
+  }
+  try {
+    const raw = JSON.parse(localStorage.getItem(SIDE_STORE) ?? "{}");
+    return typeof raw === "object" && raw && !Array.isArray(raw) ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSideStore(map) {
+  setShared(SIDE_STORE, map);
+  try {
+    localStorage.setItem(SIDE_STORE, JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
+
+function getSideEntry(tab) {
+  const raw = readSideStore()[tab];
+  if (!raw || typeof raw !== "object") return undefined;
+  if (!raw.side || !raw.primary || raw.side === raw.primary) return undefined;
+  return raw;
+}
+
+function setSideEntry(tab, primary, side) {
+  if (!primary || !side || primary === side) return;
+  const map = readSideStore();
+  map[tab] = { primary, side };
+  writeSideStore(map);
+}
+
+// Ctrl+W: park the Ctrl+\ side pane when it's open; otherwise close the tab.
+function closeSideOrTab() {
+  const f = focused();
+  if (!f?.tab || !f.terminal) {
+    run("tab.close");
+    return;
+  }
+  const tab = f.tab;
+  const tabPanes = panes().filter((p) => p.tab === tab && p.terminal);
+  const entry = getSideEntry(tab);
+  let pair;
+  if (entry) {
+    const sideShown = tabPanes.some((p) => p.terminal === entry.side);
+    const primaryShown = tabPanes.some((p) => p.terminal === entry.primary);
+    if (sideShown && primaryShown) pair = entry;
+  }
+  if (!pair && tabPanes.length === 2) {
+    const focusedPane = tabPanes.find((p) => p.terminal === f.terminal) ?? tabPanes[0];
+    const other = tabPanes.find((p) => p.terminal !== focusedPane.terminal);
+    if (other?.terminal) {
+      pair = focusedPane.status == null && other.status != null
+        ? { primary: other.terminal, side: focusedPane.terminal }
+        : { primary: focusedPane.terminal, side: other.terminal };
+    }
+  }
+  if (pair?.side && pair?.primary && tabPanes.length >= 2) {
+    setSideEntry(tab, pair.primary, pair.side);
+    run("terminal.park", { terminal: pair.side });
+    run("pane.focus", { terminal: pair.primary });
+    return;
+  }
+  run("tab.close");
+}
+
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
     this.pressed = null;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const cmd = await nextCommand();
+        if (cmd === "close") closeSideOrTab();
+        cx.notify();
+      }
+    });
   }
 
   // With the sidebar hidden, its toggle also says how the agents are doing, with the sidebar's own marks.
