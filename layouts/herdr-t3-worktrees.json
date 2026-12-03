@@ -108,6 +108,14 @@
         {
           "id": "work-body",
           "type": "row",
+          "floating": [
+            {
+              "id": "notification-rail",
+              "content": { "mod": "t3-toast" },
+              "edge": "top",
+              "align": "end"
+            }
+          ],
           "children": [
             {
               "id": "main",

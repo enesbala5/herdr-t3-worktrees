@@ -24,7 +24,7 @@ The agent reads every file before writing, copies the layout and its mods next t
 - **Tabs and pane headers** (`t3-tabs`, `t3-pane`): pills with agent status, drag to reorder, wheel to cycle; headers with program, folder, status and split/zoom/close buttons on hover.
 - **Picker** (`t3-picker`): `ctrl-shift-p` / `ctrl-alt-p` opens Go to. Agent tabs come first in status order (needs you, finished, working, idle), followed by other tabs, spaces and actions. Results show the same project artwork or worktree glyph as the Spaces sidebar.
 - **Commands** (`t3-palette`): `ctrl-p` opens fuzzy command search, including recently used commands and shortcuts. It shares its UI with Go to.
-- **New menu** (`t3-new-menu`) and **toasts** (`t3-toast`): a space search popup for new tabs, and flat toast content inside Herdr's overlay chrome.
+- **New menu** (`t3-new-menu`) and **toasts** (`t3-toast`): a space search popup for new tabs, and a top-right notification rail below the tab bar. Agent alerts show the emitting program and space icons.
 
 The layout, brand bar and footer are `layout-controls`. Clicks and saved sizes stay in `layouts/.state/` and are not shipped here.
 
