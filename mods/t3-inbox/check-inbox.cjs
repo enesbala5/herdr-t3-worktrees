@@ -69,7 +69,7 @@ function fixture() {
     focused: () => ({ agent: f.rows.find((a) => a.focused)?.address }),
     theme: () => ({}), settings: () => ({}), props: () => ({}),
     layout: () => ({ id: "sidebar-lists", active: f.mode }),
-    shared: (k) => k === "agents.pins" ? f.pins : null,
+    shared: (k) => k === "agents.pins" ? f.pins : k === "space.colors" ? f.colors : null,
     setShared: (k, v) => { if (k === "agents.pins") f.pins = Array.from(v); },
     setAgentOrder: (xs) => { f.order = Array.from(xs); },
     run: (...args) => f.calls.push(args), notify: (n) => f.notifications.push(n), openOverlay() {}, closeOverlay() {},
@@ -138,6 +138,36 @@ test("Inbox cards load project icons on their own and keep the 14px badge", asyn
   f.render();
   assert.deepEqual(find(find(f.tree, "card-A"), "project-icons/nix.png")?.style.size, [14]);
   assert.equal(find(find(f.tree, "card-B"), "project-icons/nix.png"), null);
+});
+
+test("Inbox cards and space filters use the Spaces sidebar's tinted initials", () => {
+  const f = fixture();
+  f.add("A").space_name = "Prompt Library";
+  f.spaces = [{ id: "s1", name: "Prompt Library", tabs: [] }];
+  f.colors = { s1: "ansi11" }; // A color from the extended Spaces palette.
+  f.mod.pick(f.spaces[0], false, f.cx);
+  f.render();
+
+  for (const [id, size] of [["card-A", 14], ["scope-s1", 16], ["inbox-scope", 16]]) {
+    const node = find(f.tree, id);
+    assert.ok(node, `missing ${id}`);
+    const initial = findInitial(node);
+    assert.deepEqual(initial?.style.size, [size]);
+    assert.deepEqual(initial?.style.bg, ["#98c37910"]);
+    assert.deepEqual(initial?.style.text_color, ["#98c379"]);
+  }
+  const selected = find(f.tree, "scope-s1").items[0];
+  assert.deepEqual(selected.items[1]?.style.size, [12], "selection checkmark stays on the badge");
+
+  function findInitial(node) {
+    if (!node || typeof node !== "object") return null;
+    if (node.items.includes("P")) return node;
+    for (const child of node.items) {
+      const initial = findInitial(child);
+      if (initial) return initial;
+    }
+    return null;
+  }
 });
 
 test("a quick continuation keeps its Working place, showing its real state meanwhile", () => {

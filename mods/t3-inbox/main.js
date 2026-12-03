@@ -11,8 +11,19 @@ import { namer } from "./name.js";
 import { kidStatus, descendants, ownStatus, treeStatus } from "./tree.js";
 
 const BUSY = new Set(["working", "blocked"]);
-// Space avatar colors, as the Herdr T3 layout's t3-spaces draws them (shared "space.colors").
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+// Match the Spaces sidebar's palette (shared "space.colors").
+const MARK = {
+  ansi6: "#22a99a",
+  ansi3: "#e3814f",
+  ansi4: "#5b8def",
+  ansi5: "#8b7cf6",
+  ansi2: "#3fae6a",
+  ansi1: "#d9649a",
+  ansi8: "#d4a017",
+  ansi9: "#e06c75",
+  ansi10: "#56b6c2",
+  ansi11: "#98c379",
+};
 // The settled tail opens on this many, then grows by MORE.
 const FIRST = 10, MORE = 25;
 // A run that stops stays on the Working shelf this long (ms), as in T3: a quick continuation doesn't move it twice.
@@ -254,8 +265,9 @@ export default class Inbox extends View {
       const art = projectArtwork.get(id);
       if (art) return image(art).size(size).rounded(4).flex_none();
       const color = (shared("space.colors") ?? {})[id] ?? "ansi6";
-      return h_flex().size(size).flex_none().rounded(4).bg(color.startsWith("#") ? color : MARK[color] ?? t[color])
-        .items_center().justify_center().text_size(size * 0.64).font_bold().text_color("#ffffff")
+      const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
+      return h_flex().size(size).flex_none().rounded(4).bg(fill + "10")
+        .items_center().justify_center().text_size(size * 0.64).font_bold().text_color(fill)
         .child([...(name ?? "")][0]?.toUpperCase() ?? "?");
     };
     // Brought back, it's news again: the top of the list.
