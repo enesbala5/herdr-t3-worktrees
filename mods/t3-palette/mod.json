@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Command palette",
+  "cloned_from": "Herdr 0.1.18 frame/palette",
+  "overlay": {
+    "kind": "popup",
+    "at": "top",
+    "offset": 52,
+    "frame": "none",
+    "width": 640,
+    "height": 0.8
+  }
+}

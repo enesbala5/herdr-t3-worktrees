@@ -9,8 +9,9 @@
     "alt-7": "agents-list.select:7",
     "alt-8": "agents-list.select:8",
     "alt-9": "agents-list.select:9",
-    "ctrl-p": "mod.open:t3-picker",
+    "ctrl-p": "mod.open:t3-palette",
     "ctrl-alt-p": "mod.open:t3-picker",
+    "ctrl-shift-p": "mod.open:t3-picker",
     "ctrl-\\": "layout-controls.side"
   },
   "layout:herdr-t3-worktrees": {

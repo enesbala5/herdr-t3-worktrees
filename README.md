@@ -22,7 +22,8 @@ The agent reads every file before writing, copies the layout and its mods next t
 - **Agents** (`agents-list`): two-line rows — state glyph and session title, then program icon, agent name and workspace · worktree. `alt-1…9` focuses the Nth agent in the visible order.
 - **Inbox** (`t3-inbox`): only agents that need attention, newest first, with Working and Settled shelves. `ctrl-shift-s` settles the focused agent; a new turn brings it back. The inbox follows the T3 "settle until there's news" idea.
 - **Tabs and pane headers** (`t3-tabs`, `t3-pane`): pills with agent status, drag to reorder, wheel to cycle; headers with program, folder, status and split/zoom/close buttons on hover.
-- **Picker** (`t3-picker`): a top popup, `ctrl-p` / `ctrl-alt-p`, filtering tabs and spaces with the ones that need you first.
+- **Picker** (`t3-picker`): `ctrl-shift-p` / `ctrl-alt-p` opens Go to. Agent tabs come first in status order (needs you, finished, working, idle), followed by other tabs, spaces and actions. Results show the same project artwork or worktree glyph as the Spaces sidebar.
+- **Commands** (`t3-palette`): `ctrl-p` opens fuzzy command search, including recently used commands and shortcuts. It shares its UI with Go to.
 - **New menu** (`t3-new-menu`) and **toasts** (`t3-toast`): a space search popup for new tabs, and flat toast content inside Herdr's overlay chrome.
 
 The layout, brand bar and footer are `layout-controls`. Clicks and saved sizes stay in `layouts/.state/` and are not shipped here.
@@ -35,7 +36,8 @@ The layout, brand bar and footer are `layout-controls`. Clicks and saved sizes s
 | --- | --- |
 | `alt-1…9` | Focus agent N in the list |
 | `ctrl-1…9` | Select primary space N (worktree rows are not numbered) |
-| `ctrl-p`, `ctrl-alt-p` | Open the Go-to picker |
+| `ctrl-p` | Open the command palette |
+| `ctrl-shift-p`, `ctrl-alt-p` | Open the Go-to picker |
 | `ctrl-shift-b` | Switch Lists ↔ Inbox |
 | `ctrl-b` | Toggle the sidebar |
 | `ctrl-shift-s` | Settle / un-settle the focused agent |
@@ -61,11 +63,14 @@ The `layout:herdr-t3-worktrees` section applies only while this exact layout fil
     ├── spaces-with-worktrees/ spaces list clone
     ├── t3-inbox/              attention inbox
     ├── t3-new-menu/           new tab / new space popup
+    ├── t3-palette/            command palette
     ├── t3-pane/               pane header clone
-    ├── t3-picker/             Go-to popup clone
+    ├── t3-picker/             Go-to popup and shared palette-ui.js
     ├── t3-tabs/               tab bar clone
     └── t3-toast/              toast content clone
 ```
+
+When copying the mods manually, dereference `t3-palette/palette-ui.js` (e.g. `cp -rL`): both mod sandboxes need a local copy of the same UI file.
 
 Every mod was given a name that cannot replace a shipped Herdr mod, including `t3-picker` and `t3-toast`. The layout root sets `"toast": "t3-toast"`; remove that field if you want Herdr's own toast.
 
@@ -73,7 +78,7 @@ Every mod was given a name that cannot replace a shipped Herdr mod, including `t
 
 - Built and checked against the Herdr desktop app **0.1.13**. Clones record `cloned_from` versions 0.1.10 / 0.1.11 in their manifests. Run `herdr-app check mods/<name>` after changing any mod.
 - `git` must be on PATH locally and on any remote machine whose worktrees you view: the Spaces and Agents mods run read-only `git status`, `rev-parse` and `worktree list`. `hc` is used for `machine ls --json` and to write the `settled=<ms>:<turn>` terminal label in the inbox.
-- No `fetch` or network calls. State lives in the mods' own `localStorage` keys and a few shared keys (`agents.changed`, `agents.pins`, `space.colors`).
+- No `fetch` or network calls. State lives in the mods' own `localStorage` keys and a few shared keys (`agents.changed`, `agents.pins`, `space.colors`, `space.icons`).
 - Shipped mods used by path (`workspace-chrome` icons, `pane/close.svg`, `files`, `changes`, `workspace-status`, `menu`) are not bundled.
 - The shipped `herdr.d.ts` and `gpui-kit.d.ts` in mod folders are editor aids; the app rewrites its own copies on start. `check-inbox.cjs` and `check-pane.cjs` are dev test harnesses, not runtime requirements.
 - This repo has no license file; it is published as-is for the Herdr gallery.
