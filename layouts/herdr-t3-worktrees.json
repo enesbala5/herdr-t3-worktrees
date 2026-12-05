@@ -123,14 +123,6 @@
               "content": {
                 "tab": "active",
                 "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "t3-pane"
-                    },
-                    "reveal": "always",
-                    "height": 28,
-                    "position": "top"
-                  },
                   "background": "background",
                   "border": {
                     "width": 2,
