@@ -2,7 +2,7 @@
 
 ![Herdr T3 Worktrees](preview.png)
 
-A [Herdr](https://herdr.dev/) desktop layout built around git worktrees and an attention inbox. Spaces show their linked worktrees nested underneath; an agents list shows two-line rows; a toggle swaps it for an Inbox of agents that still need you, with Working and Settled shelves. Terminals are framed cards with compact headers, and a top popup jumps between tabs.
+A [Herdr](https://herdr.dev/) desktop layout built around git worktrees and an attention inbox. Spaces show their linked worktrees nested underneath. Switch to Agents-only to give the same two-line Agents list the whole sidebar, or open the attention Inbox from its header. Terminals are framed cards with compact headers, and a top popup jumps between tabs.
 
 ## Install
 
@@ -26,7 +26,7 @@ The agent reads every file before writing, copies the layout and its mods next t
 - **Commands** (`t3-palette`): `ctrl-p` opens fuzzy command search, including recently used commands and shortcuts. It shares its UI with Go to.
 - **New menu** (`t3-new-menu`) and **toasts** (`t3-toast`): a space search popup for new tabs, and a top-right notification rail below the tab bar. Agent alerts show the emitting program and space icons.
 
-The layout, brand bar and footer are `layout-controls`. Clicks and saved sizes stay in `layouts/.state/` and are not shipped here.
+The brand bar uses `layout-controls`. Settings is the gear beside **+** in the tab bar. Clicks and saved sizes stay in `layouts/.state/` and are not shipped here.
 
 ## Keys
 
@@ -38,7 +38,7 @@ The layout, brand bar and footer are `layout-controls`. Clicks and saved sizes s
 | `ctrl-1…9` | Select primary space N (worktree rows are not numbered) |
 | `ctrl-p` | Open the command palette |
 | `ctrl-shift-p`, `ctrl-alt-p` | Open the Go-to picker |
-| `ctrl-shift-b` | Switch Lists ↔ Inbox |
+| `ctrl-shift-b` | Switch Spaces + Agents ↔ Agents-only (workspace shortcuts work in both) |
 | `ctrl-b` | Toggle the sidebar |
 | `ctrl-shift-s` | Settle / un-settle the focused agent |
 | `ctrl-\` | Show or hide the right shell pane |
@@ -59,7 +59,7 @@ The `layout:herdr-t3-worktrees` section applies only while this exact layout fil
 │   └── herdr-t3-worktrees.svg  in-app settings thumbnail
 └── mods/
     ├── agents-list/           agents list clone
-    ├── layout-controls/       brand bar, footer, side pane, edge scrolling
+    ├── layout-controls/       brand bar, side pane, edge scrolling
     ├── spaces-with-worktrees/ spaces list clone
     ├── t3-inbox/              attention inbox
     ├── t3-new-menu/           new tab / new space popup
