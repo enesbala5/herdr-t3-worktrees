@@ -78,7 +78,9 @@ const SORTS = [
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
-const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
+const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working", 1: "idle" };
+const SECTION_ICON = { done: "circle-check", working: "spinner", idle: "clock" };
+const GROUP_FOLDS = "agents-list.folded-groups";
 
 function duration(ms) {
   const m = Math.floor(ms / 60000);
@@ -97,10 +99,9 @@ export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
     this.folded = new Set();
-    this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
-    // Let the Go to picker show the same state age, rather than starting a new clock.
-    setShared("agents.changed", this.changed);
-    this.pins = JSON.parse(localStorage.getItem("pins") ?? "[]");
+    // Both sidebar modes and the picker use one clock. Keep existing installs' local state.
+    this.changed = shared("agents.changed") ?? JSON.parse(localStorage.getItem("changed") ?? "{}");
+    this.pins = shared("agents-list.pins") ?? JSON.parse(localStorage.getItem("pins") ?? "[]");
     this.git = {};
     this.asking = new Set();
     cx.timer.every(30000, (cx) => cx.notify());
@@ -153,13 +154,12 @@ export default class Agents extends View {
     if (!dirty) return;
     const listed = new Set(list.map((a) => a.address));
     for (const [k, c] of Object.entries(this.changed)) if (!listed.has(k) && now - c.at > 30 * 86400000) delete this.changed[k];
-    localStorage.setItem("changed", JSON.stringify(this.changed));
     setShared("agents.changed", this.changed);
   }
 
   setPins(pins) {
     this.pins = pins;
-    localStorage.setItem("pins", JSON.stringify(pins));
+    setShared("agents-list.pins", pins);
   }
 
   prunePins(all) {
@@ -177,7 +177,12 @@ export default class Agents extends View {
   hold(list) {
     const cur = list.find((a) => a.focused);
     const same = cur && cur.address === this.held?.address;
-    if (!same || cur.status !== "idle") this.held = cur ? { address: cur.address, rank: RANK[cur.status] ?? 0 } : null;
+    if (!same || cur.status !== "idle") {
+      const rank = RANK[cur?.status] ?? 0;
+      if ((same && this.held.rank === rank) || (!cur && !this.held)) return;
+      this.held = cur ? { address: cur.address, rank } : null;
+      setShared("agents-list.held", this.held);
+    }
   }
 
   rank(a) {
@@ -268,8 +273,12 @@ export default class Agents extends View {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
     const collapsed = narrow();
+    const agentsOnly = find(layout(), "sidebar-lists")?.active === "agents-only";
     const sort = sortOf();
     let list = agents();
+    this.changed = shared("agents.changed") ?? this.changed;
+    this.pins = shared("agents-list.pins") ?? this.pins;
+    this.held = shared("agents-list.held");
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     const shown = focused()?.agent;
@@ -288,10 +297,11 @@ export default class Agents extends View {
     const pinned = this.pins.map((p) => list.find((a) => a.address === p)).filter(Boolean);
     const rest = list.filter((a) => !this.pins.includes(a.address));
     list = [...pinned, ...rest];
-    setAgentOrder(list.map((a) => a.address));
-    this.order = list.map((a) => a.pane);
-
+    // Number the rendered agent rows (not headers or sub-agents). A worktree can
+    // move under its parent, and a folded group doesn't have selectable rows.
+    const visible = [];
     const withKids = (a, i, extra = [], line = null) => {
+      visible.push(a);
       const subs = collapsed ? [] : this.tree(all, a.address, line ? [line === "└" ? "" : "│"] : []);
       const r = row(a, i, subs, line);
       let kids = this.folded.has(a.address) ? [] : subs;
@@ -434,31 +444,40 @@ export default class Agents extends View {
       else groups.push({ id, label: byPriority ? SECTION[r] : homeOf(a).name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
     }
 
-    const header = (g) => {
-      const open = !this.folded.has(g.id);
+    const foldedGroups = new Set(shared(GROUP_FOLDS) ?? []);
+    const header = (g, i) => {
+      const open = !foldedGroups.has(g.id);
       const top = g.members.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
+      const mark = g.id === "pinned" ? "pin" : SECTION_ICON[g.status] ?? "folder";
+      const groupIcon = g.status === "blocked" ? this.status(t, { status: "blocked" }, true)
+        : svg(`mods/workspace-chrome/${mark}.svg`).size(13).flex_none().text_color(t[g.status] ?? t.dim);
       return h_flex()
         .id(g.id)
-        .px(8)
-        .pt(8)
-        .h(30)
+        .h(26)
         .flex_none()
-        .gap(6)
+        .px(8)
+        .gap(7)
         .items_center()
         .text_size(11)
-        .font_medium()
+        .font_normal()
+        .text_color(t.dim)
+        .when(i > 0, (el) => el.mt(10))
         .cursor_pointer()
-        .hover((s) => s.text_color(t.foreground))
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .role("button")
+        .accessibility_label(`${open ? "Collapse" : "Expand"} ${g.label}`)
         .on_click((_e, cx) => {
-          open ? this.folded.add(g.id) : this.folded.delete(g.id);
+          const next = new Set(shared(GROUP_FOLDS) ?? []);
+          open ? next.add(g.id) : next.delete(g.id);
+          setShared(GROUP_FOLDS, [...next]);
           cx.notify();
         })
-        .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
-        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
+        .child(groupIcon)
+        .child(div().min_w(0).truncate().child(g.label))
+        .when(byPriority || !open, (el) => el.child(div().flex_none().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
-        .when(!open, (el) => el
-          .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
-          .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
+        .when(!open && !byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
+        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none());
     };
     const groupRows = (g) => {
       const own = g.members.filter((a) => byPriority || homeOf(a).id === a.space);
@@ -468,16 +487,17 @@ export default class Agents extends View {
     };
     const rows = collapsed
       ? list.flatMap((a, i) => withKids(a, i))
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : groupRows(g))]);
+      : groups.flatMap((g, i) => [header(g, i), ...(foldedGroups.has(g.id) ? [] : groupRows(g))]);
+    this.order = visible.map((a) => a.pane);
+    setAgentOrder(visible.map((a) => a.address));
 
     return v_flex()
       .size_full()
       .min_h(0)
       .bg(t.chrome)
-      .border_t(1)
-      .border_color(t.border)
+      .when(!agentsOnly, (el) => el.border_t(1).border_color(t.border))
       .text_size(13)
-      .when(!collapsed, (el) =>
+      .when(!collapsed && !agentsOnly, (el) =>
         el.child(
           h_flex()
             .px(16)
@@ -503,7 +523,7 @@ export default class Agents extends View {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").children(rows))
       .when(collapsed, (el) =>
         el.child(
           h_flex()

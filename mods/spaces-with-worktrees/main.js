@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, nextCommand } from "herdr";
+import { spaces, machines, panes, terminals, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, nextCommand, props } from "herdr";
 import { loadProjectIcons, projectIcon, repoDirectory } from "./project-icons.js";
 
 const norm = (p) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -62,7 +62,10 @@ export default class Spaces extends View {
     this.git = {};
     this.wts = {};
     this.projectIcons = new Map();
-    cx.spawn(async cx => {
+    // Only shown blocks receive key commands. In Agents mode this copy
+    // handles them without drawing or polling a workspace list.
+    this.shortcutsOnly = Boolean(props()?.shortcutsOnly);
+    if (!this.shortcutsOnly) cx.spawn(async cx => {
       this.projectIcons = await loadProjectIcons();
       cx.notify();
     });
@@ -86,9 +89,15 @@ export default class Spaces extends View {
     cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
-        if (command.startsWith("select:")) this.selectShortcut(Number(command.slice(7)));
+        if (!command.startsWith("select:")) continue;
+        if (this.shortcutsOnly) {
+          const keys = this.due(Date.now(), spaces(), panes());
+          await Promise.all([...keys].map(key => this.check(key, cx)));
+        }
+        this.selectShortcut(Number(command.slice(7)));
       }
     });
+    if (this.shortcutsOnly) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     cx.timer.every(250, (cx) => this.checkNew(cx));
@@ -167,6 +176,13 @@ export default class Spaces extends View {
     this.checked[key] = Date.now();
     this.unsure.delete(key);
     try {
+      if (this.shortcutsOnly) {
+        const r = await exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], { cwd, on });
+        const [top, repo] = r.stdout.trim().split(/\r?\n/);
+        if (r.code !== 0 && !/not a git repository/i.test(r.stderr)) this.unsure.add(key);
+        this.git[key] = r.code === 0 && repo ? { repo: JSON.stringify([on, repo]), top, linked: repo !== `${top}/.git` } : null;
+        return;
+      }
       // No optional locks: a status that touched the index would wake the watch again.
       // Writes nothing under .git (index lock, fsmonitor cookie): watch() would wake on it.
       const r = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch"], { cwd, on });
@@ -471,6 +487,7 @@ export default class Spaces extends View {
   }
 
   render() {
+    if (this.shortcutsOnly) return div();
     const t = theme();
     const collapsed = narrow();
     const sp = spaces();

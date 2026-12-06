@@ -57,7 +57,29 @@
               ]
             },
             {
-              "id": "inbox",
+              "id": "agents-only",
+              "type": "column",
+              "children": [
+                {
+                  "id": "workspace-shortcuts",
+                  "type": "block",
+                  "size": { "px": 0 },
+                  "content": {
+                    "mod": "spaces-with-worktrees",
+                    "props": { "shortcutsOnly": true }
+                  }
+                },
+                {
+                  "id": "agents-full",
+                  "type": "block",
+                  "content": {
+                    "mod": "agents-list"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "attention-inbox",
               "type": "block",
               "content": {
                 "mod": "t3-inbox",
@@ -67,19 +89,6 @@
               }
             }
           ]
-        },
-        {
-          "id": "sidebar-footer",
-          "type": "block",
-          "content": {
-            "mod": "layout-controls",
-            "props": {
-              "footer": true
-            }
-          },
-          "size": {
-            "px": 41
-          }
         }
       ],
       "size": {
@@ -102,7 +111,10 @@
           },
           "window_drag": true,
           "content": {
-            "mod": "t3-tabs"
+            "mod": "t3-tabs",
+            "props": {
+              "settingsButton": true
+            }
           }
         },
         {
