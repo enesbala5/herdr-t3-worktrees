@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, terminals, run, openOverlay, theme, window, layout, settings, focused, nextCommand, shared, setShared } from "herdr";
+import { spaces, panes, agents, terminals, run, openOverlay, theme, window, layout, settings, focused, nextCommand, shared, setShared, props, updates } from "herdr";
 import { namer } from "./name.js";
 import { ownStatus, subAgents, treeStatus } from "./tree.js";
 
@@ -192,6 +192,11 @@ export default class Tabs extends View {
       .when(Boolean(sidebar?.hidden), el => el.child(this.sidebarToggle(t, stop, live, st)))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(4).overflow_x_scroll()
         .track_scroll(this.scroll).on_size_change(revealActive).children(shown.map(item)))
+      .when(Boolean(props()?.settingsButton), el => el
+        .child(button("tab-settings", svg("mods/layout-controls/settings.svg").size(14), () => run("app.settings"))
+          .relative().role("button").accessibility_label("Settings").tooltip("Settings")
+          .when(Boolean(updates()?.app?.ready), btn => btn
+            .child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)))))
       .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(14), () => run("tab.new")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/t3-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/t3-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))

@@ -7,8 +7,8 @@ const source = readFileSync(new URL('../mods/t3-tabs/main.js', import.meta.url),
   .replace(/^import .*;\n/gm, '')
   .replace('export default class Tabs', 'this.Tabs = class Tabs');
 
-function fixture() {
-  const requests = [];
+function fixture(props = {}, updateReady = false) {
+  const requests = [], calls = [];
   const elements = new Map();
   const space = { active: true, tabs: [] };
   const scroll = { scroll_to_item: index => requests.push(index) };
@@ -25,6 +25,7 @@ function fixture() {
     View: class {}, ScrollHandle: { new: () => scroll },
     h_flex: element, div: element, svg: element,
     spaces: () => [space], layout: () => ({}), theme: () => ({}), window: () => ({}),
+    props: () => props, updates: () => ({ app: { ready: updateReady } }), run: (...args) => calls.push(args),
     agents: () => [], terminals: () => [], panes: () => [],
     subAgents: () => () => [], namer: () => () => '',
   };
@@ -36,7 +37,7 @@ function fixture() {
     space.tabs = ids.map(id => ({ id, active: id === active }));
     view.render();
   };
-  return { render, requests, elements, scroll };
+  return { render, requests, elements, scroll, calls };
 }
 
 test('tab strip reveals the active tab on selection and reorder, not on unchanged renders', () => {
@@ -63,4 +64,24 @@ test('tab strip reveals the active tab when the viewport or an earlier tab resiz
   elements.get('tab-scroll').on_size_change({}, cx);
   assert.deepEqual(requests, [1, 1, 1, 1]);
   assert.equal(notifications, 3);
+});
+
+test('worktrees puts Settings immediately before New Tab and removes the sidebar footer', () => {
+  const layout = JSON.parse(readFileSync(new URL('../layouts/herdr-t3-worktrees.json', import.meta.url), 'utf8'));
+  const sidebar = layout.children.find(node => node.id === 'sidebar');
+  assert.deepEqual(sidebar.children.map(node => node.id), ['brand', 'sidebar-lists']);
+  const tabBlock = layout.children.find(node => node.id === 'work').children.find(node => node.id === 'tabs');
+  const { render, elements, calls } = fixture(tabBlock.content.props, true);
+  render(['a'], 'a');
+  assert.deepEqual([...elements.keys()].slice(-2), ['tab-settings', 'tab-new']);
+  assert.equal(elements.get('tab-settings').accessibility_label, 'Settings');
+  elements.get('tab-settings').on_click();
+  assert.deepEqual(calls, [['app.settings']]);
+});
+
+test('other layouts keep their original tab controls', () => {
+  const { render, elements } = fixture();
+  render(['a'], 'a');
+  assert.equal(elements.has('tab-settings'), false);
+  assert.equal(elements.has('tab-new'), true);
 });
