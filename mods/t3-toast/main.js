@@ -54,6 +54,7 @@ function source(note) {
     space: space?.name ?? host?.space_name,
     tab: host?.tab_name,
     artwork: (shared("space.icons") ?? {})[host?.space],
+    address: addr,
   };
 }
 
@@ -74,6 +75,7 @@ function card(note, from, t, dismiss) {
   const activate = () => {
     dismiss();
     if (note.action?.name) run(note.action.name, note.action.args ?? {});
+    else if (from?.address) run("agent.focus", { terminal: from.address });
   };
   const label = (value, size) => div().min_w(0).truncate().text_size(size).child(value ?? "");
   const context = h_flex().min_w(0).gap(7).items_center().text_color(t.muted);
@@ -89,7 +91,7 @@ function card(note, from, t, dismiss) {
   return h_flex().id(`note-${note.overlay}`).mx(5).px(6).py(5).gap(9).items_center().rounded(6)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .child(h_flex().id(`open-${note.overlay}`).flex_1().min_w(0).gap(10).rounded(6).items_stretch()
-      .when(Boolean(note.action?.name), row => row.cursor_pointer().hover(s => s.bg(t.hover)).on_click(activate))
+      .when(Boolean(note.action?.name || from?.address), row => row.cursor_pointer().hover(s => s.bg(t.hover)).on_click(activate))
       .child(h_flex().w(from ? 54 : 34).min_h(from ? 52 : 32).flex_shrink_0().rounded(7).bg(t.raised).items_center().justify_center()
         .child(agentGlyph(note, from, t, tone, glyph)))
       .child(v_flex().flex_1().min_w(0).gap(3).justify_center()
